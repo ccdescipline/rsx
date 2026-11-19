@@ -151,15 +151,9 @@ enum eDatatableExportSetting
 };
 
 #define HANDLE_LAST_COLUMN(idx, num) (idx == (num - 1) ? "\n" : ",")
-bool ExportCSVDatatableAsset(CPakAsset* const asset, const DatatableAsset* const dtblAsset, std::filesystem::path& exportPath)
+// The CSV export, written to any stream (rsxlib renders it into a string).
+void WriteDatatableCSV(const DatatableAsset* const dtblAsset, std::ostream& out)
 {
-    UNUSED(asset);
-
-    exportPath.replace_extension(".csv");
-
-    StreamIO outFile(exportPath.string(), eStreamIOMode::Write);
-    std::ofstream& out = *outFile.W();
-
     // set up the header row
     for (int i = 0; i < dtblAsset->numColumns; i++)
     {
@@ -245,12 +239,21 @@ bool ExportCSVDatatableAsset(CPakAsset* const asset, const DatatableAsset* const
         // we will treat the empty line as the asset type row in repak.
         out << (i == (dtblAsset->numColumns - 1) ? "" : ",");
     }
+}
+#undef HANDLE_LAST_COLUMN
 
+bool ExportCSVDatatableAsset(CPakAsset* const asset, const DatatableAsset* const dtblAsset, std::filesystem::path& exportPath)
+{
+    UNUSED(asset);
+
+    exportPath.replace_extension(".csv");
+
+    StreamIO outFile(exportPath.string(), eStreamIOMode::Write);
+    WriteDatatableCSV(dtblAsset, *outFile.W());
     outFile.close();
 
     return true;
 }
-#undef HANDLE_LAST_COLUMN
 
 bool ExportDatatableAsset(CAsset* const asset, const int setting)
 {

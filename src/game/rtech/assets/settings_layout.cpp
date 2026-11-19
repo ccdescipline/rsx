@@ -306,9 +306,10 @@ static std::string SettingsLayout_CsvEscape(const char* const str)
 
 // "offset" is relative to the start of one element of this (sub)layout; elements of an array
 // are "dataSize" bytes apart (see the .json next to the table).
+// memFiles: when set (rsxlib), every file goes there as (path, contents) instead of to disk.
 #define SETTINGS_LAYOUT_TABLE_HEADER "\"fieldName\",\"dataType\",\"layoutIndex\",\"offset\",\"helpText\"\n"
 static bool ExportSettingsLayoutInternal(const SettingsLayoutAsset* const hdr, const char* const path,
-	const size_t relativePathIndex, std::vector<std::string>* const pSubLayouts)
+	const size_t relativePathIndex, std::vector<std::string>* const pSubLayouts, std::vector<std::pair<std::string, std::string>>* const memFiles)
 {
 	std::vector<std::string> subLayouts;
 
@@ -326,7 +327,7 @@ static bool ExportSettingsLayoutInternal(const SettingsLayoutAsset* const hdr, c
 		{
 			std::string subPath = path;
 
-			if (!CreateDirectories(subPath))
+			if (!memFiles && !CreateDirectories(subPath))
 				return false;
 
 			subPath += '/';
@@ -334,7 +335,7 @@ static bool ExportSettingsLayoutInternal(const SettingsLayoutAsset* const hdr, c
 
 			const SettingsLayoutAsset* const sub = &hdr->subHeaders[field.valueSubLayoutIdx];
 
-			if (!ExportSettingsLayoutInternal(sub, subPath.c_str(), relativePathIndex, &subLayouts))
+			if (!ExportSettingsLayoutInternal(sub, subPath.c_str(), relativePathIndex, &subLayouts, memFiles))
 				return false;
 		}
 	}
@@ -350,21 +351,27 @@ static bool ExportSettingsLayoutInternal(const SettingsLayoutAsset* const hdr, c
 		pSubLayouts->push_back(relativePath);
 	}
 
-	StreamIO tableIO;
-	if (!tableIO.open(exportPath.c_str(), eStreamIOMode::Write))
-	{
-		assertm(false, "Failed to open table file for write.");
-		return false;
-	}
-
 	std::string outBuf = out.str();
-	tableIO.write(outBuf.c_str(), outBuf.length());
+
+	if (memFiles)
+		memFiles->emplace_back(exportPath, outBuf);
+	else
+	{
+		StreamIO tableIO;
+		if (!tableIO.open(exportPath.c_str(), eStreamIOMode::Write))
+		{
+			assertm(false, "Failed to open table file for write.");
+			return false;
+		}
+
+		tableIO.write(outBuf.c_str(), outBuf.length());
+	}
 
 	exportPath.resize(exportPath.length() + 1);
 	exportPath.replace(extensionIndex, std::string::npos, ".json");
 
 	StreamIO mapIO;
-	if (!mapIO.open(exportPath.c_str(), eStreamIOMode::Write))
+	if (!memFiles && !mapIO.open(exportPath.c_str(), eStreamIOMode::Write))
 	{
 		assertm(false, "Failed to open table file for write.");
 		return false;
@@ -402,19 +409,23 @@ static bool ExportSettingsLayoutInternal(const SettingsLayoutAsset* const hdr, c
 	out << "}\n";
 
 	outBuf = out.str();
-	mapIO.write(outBuf.c_str(), outBuf.length());
+
+	if (memFiles)
+		memFiles->emplace_back(exportPath.c_str(), outBuf); // c_str: exportPath was resized one past ".json"
+	else
+		mapIO.write(outBuf.c_str(), outBuf.length());
 
 	return true;
 }
 
-bool ExportSettingsLayout(CAsset* const asset, const int setting)
+// memFiles: collect (path, contents) instead of writing to disk (rsxlib)
+static bool ExportSettingsLayoutTo(CAsset* const asset, const std::filesystem::path& exportDir, std::vector<std::pair<std::string, std::string>>* const memFiles)
 {
-	UNUSED(setting);
 	CPakAsset* pakAsset = static_cast<CPakAsset*>(asset);
 
 	SettingsLayoutAsset* const hdr = pakAsset->extraData<SettingsLayoutAsset* const>();
 
-	std::filesystem::path exportPath = g_rsxSettings.GetExportDirectory();
+	std::filesystem::path exportPath = exportDir;
 	const std::filesystem::path stltPath(asset->GetAssetName());
 
 	// +1 to skip the '/' at the end.
@@ -425,7 +436,7 @@ bool ExportSettingsLayout(CAsset* const asset, const int setting)
 	else
 		exportPath.append(s_PathPrefixSTLT);
 
-	if (!CreateDirectories(exportPath))
+	if (!memFiles && !CreateDirectories(exportPath))
 	{
 		assertm(false, "Failed to create asset type directory.");
 		return false;
@@ -435,8 +446,32 @@ bool ExportSettingsLayout(CAsset* const asset, const int setting)
 	rootPath += '/';
 	rootPath += stltPath.stem().string();
 
-	if (!ExportSettingsLayoutInternal(hdr, rootPath.c_str(), relativePathIndex, nullptr))
+	if (!ExportSettingsLayoutInternal(hdr, rootPath.c_str(), relativePathIndex, nullptr, memFiles))
 		return false;
+
+	return true;
+}
+
+bool ExportSettingsLayout(CAsset* const asset, const int setting)
+{
+	UNUSED(setting);
+
+	return ExportSettingsLayoutTo(asset, g_rsxSettings.GetExportDirectory(), nullptr);
+}
+
+// rsxlib: the files ExportSettingsLayout writes, as (path relative to the export dir, contents)
+bool SettingsLayout_RenderFiles(CAsset* const asset, std::vector<std::pair<std::string, std::string>>& files)
+{
+	// any root works: the relative paths, also the ones inside the .json files, do not depend on it
+	const std::filesystem::path root("rsxlib");
+	const size_t skip = root.string().length() + 1;
+
+	std::vector<std::pair<std::string, std::string>> fullPathFiles;
+	if (!ExportSettingsLayoutTo(asset, root, &fullPathFiles))
+		return false;
+
+	for (auto& [path, data] : fullPathFiles)
+		files.emplace_back(path.substr(skip), std::move(data));
 
 	return true;
 }

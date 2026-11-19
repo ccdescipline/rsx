@@ -734,8 +734,10 @@ static void AddPhysicsModelBVHPart(CollisionModel_t& outModel, const mstudiocoll
     Coll_HandleNodeChildType(outModel, contents, 0, startNode->child3Type, startNode->index3, &data);
 }
 
+// Builds the respawn physics (BVH) collision per detail level. Shared by the STL export below and
+// rsxlib (Model_GetRespawnPhysics). Returns false when there is no collision at all.
 template <typename mstudiocollmodel_t, typename mstudiocollheader_t>
-static bool ExportPhysicsModelBVH(const ModelAsset* const modelAsset, std::filesystem::path& exportPath)
+static bool BuildPhysicsModelBVH(const ModelAsset* const modelAsset, ModelPhysicsDetails_t& out)
 {
     const ModelParsedData_t* const parsedData = modelAsset->GetParsedData();
 
@@ -753,31 +755,23 @@ static bool ExportPhysicsModelBVH(const ModelAsset* const modelAsset, std::files
 
     // The studio header maps each collision detail level to one part (bvh header). The game traces
     // a static prop against only one of them (map bvh leaf with the high bit set -> detail 1, else detail 0),
-    // so merging every part gives a mesh wider than either. Export detail 0 as <model>.stl and detail 1 as
-    // <model>_d1.stl when it is a different part.
+    // so merging every part gives a mesh wider than either. Detail 1 is only built when it is a different part.
     const int detailPart[2] = { parsedData->bvhDetailPart[0], parsedData->bvhDetailPart[1] };
     const bool hasDetailParts = detailPart[0] < headerCount && detailPart[1] < headerCount && (detailPart[0] >= 0 || detailPart[1] >= 0);
 
     if (!hasDetailParts)
     {
         // header version doesn't store the detail parts (or they are out of range): keep the old behaviour of merging every part.
-        CollisionModel_t outModel;
+        out.merged = true;
 
         for (int i = 0; i < headerCount; i++)
-            AddPhysicsModelBVHPart<mstudiocollmodel_t, mstudiocollheader_t>(outModel, collModel, i);
+            AddPhysicsModelBVHPart<mstudiocollmodel_t, mstudiocollheader_t>(out.detail[0], collModel, i);
 
-        if (!outModel.tris.size() && !outModel.quads.size())
-            return false;
-
-        outModel.exportSTL(exportPath.replace_extension(".stl"));
-        return true;
+        return !out.detail[0].IsEmpty();
     }
 
     if (headerCount > 2 || (headerCount == 2 && detailPart[0] == detailPart[1]))
         Log("MDL: \"%s\" has %i collision parts, only exporting detail parts %i/%i\n", modelAsset->name, headerCount, detailPart[0], detailPart[1]);
-
-    const std::string modelStem(exportPath.stem().string());
-    bool exported = false;
 
     for (int detail = 0; detail < 2; detail++)
     {
@@ -786,10 +780,35 @@ static bool ExportPhysicsModelBVH(const ModelAsset* const modelAsset, std::files
         if (part < 0 || (detail > 0 && part == detailPart[0]))
             continue;
 
-        CollisionModel_t outModel;
-        AddPhysicsModelBVHPart<mstudiocollmodel_t, mstudiocollheader_t>(outModel, collModel, part);
+        AddPhysicsModelBVHPart<mstudiocollmodel_t, mstudiocollheader_t>(out.detail[detail], collModel, part);
+    }
 
-        if (!outModel.tris.size() && !outModel.quads.size())
+    return !out.detail[0].IsEmpty() || !out.detail[1].IsEmpty();
+}
+
+// Export detail 0 as <model>.stl and detail 1 as <model>_d1.stl when it is a different part.
+template <typename mstudiocollmodel_t, typename mstudiocollheader_t>
+static bool ExportPhysicsModelBVH(const ModelAsset* const modelAsset, std::filesystem::path& exportPath)
+{
+    ModelPhysicsDetails_t phys;
+
+    if (!BuildPhysicsModelBVH<mstudiocollmodel_t, mstudiocollheader_t>(modelAsset, phys))
+        return false;
+
+    if (phys.merged)
+    {
+        phys.detail[0].exportSTL(exportPath.replace_extension(".stl"));
+        return true;
+    }
+
+    const std::string modelStem(exportPath.stem().string());
+    bool exported = false;
+
+    for (int detail = 0; detail < 2; detail++)
+    {
+        CollisionModel_t& outModel = phys.detail[detail];
+
+        if (outModel.IsEmpty())
             continue;
 
         exportPath.replace_filename(detail == 0 ? std::format("{}.stl", modelStem) : std::format("{}_d{}.stl", modelStem, detail));
@@ -798,6 +817,22 @@ static bool ExportPhysicsModelBVH(const ModelAsset* const modelAsset, std::files
     }
 
     return exported;
+}
+
+bool Model_GetRespawnPhysics(CAsset* const asset, ModelPhysicsDetails_t& out)
+{
+    CPakAsset* const pakAsset = static_cast<CPakAsset*>(asset);
+
+    // extra data is set by the load func, the parsed studio data (bvhData) by post-load
+    if (!pakAsset || !pakAsset->hasExtraData() || !pakAsset->GetPostLoadStatus())
+        return false;
+
+    const ModelAsset* const modelAsset = reinterpret_cast<ModelAsset*>(pakAsset->extraData());
+
+    if (modelAsset->version >= eMDLVersion::VERSION_12_1)
+        return BuildPhysicsModelBVH<r5::mstudiocollmodel_v8_t, r5::mstudiocollheader_v12_t>(modelAsset, out);
+
+    return BuildPhysicsModelBVH<r5::mstudiocollmodel_v8_t, r5::mstudiocollheader_v8_t>(modelAsset, out);
 }
 
 static bool ExportModelHitboxes(const ModelAsset* modelAsset, std::filesystem::path& exportPath)

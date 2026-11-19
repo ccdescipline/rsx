@@ -16,6 +16,9 @@
     <Filter Include="thirdparty\imgui\misc\std">
       <UniqueIdentifier>{eff7ef1c-54ed-40ac-925a-555d516812cc}</UniqueIdentifier>
     </Filter>
+    <Filter Include="rsxlib">
+      <UniqueIdentifier>{8d3c1f52-6b7e-4a09-9c41-2e5f7a0b3d18}</UniqueIdentifier>
+    </Filter>
     <Filter Include="core">
       <UniqueIdentifier>{e4fd2258-c96e-4727-af0d-f77684140ff6}</UniqueIdentifier>
     </Filter>
@@ -132,6 +135,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="rsxlib\rsxlib.h">
+      <Filter>rsxlib</Filter>
+    </ClInclude>
+    <ClInclude Include="rsxlib\rsxlib_internal.h">
+      <Filter>rsxlib</Filter>
+    </ClInclude>
     <ClInclude Include="pch.h">
       <Filter>pch</Filter>
     </ClInclude>
@@ -569,6 +578,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="rsxlib\rsxlib.cpp">
+      <Filter>rsxlib</Filter>
+    </ClCompile>
+    <ClCompile Include="rsxlib\rsxlib_map.cpp">
+      <Filter>rsxlib</Filter>
+    </ClCompile>
     <ClCompile Include="pch.cpp">
       <Filter>pch</Filter>
     </ClCompile>

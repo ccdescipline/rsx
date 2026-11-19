@@ -21,6 +21,7 @@
 | [05 碰撞和导航网格](05-collision-navmesh.md) | 原理和格式；道具摆放 `tools/place_prop_collision.py` | `collision_example/`（训练场） |
 | [06 换图导出碰撞数据](06-map-collision-export.md) | `tools/export_map_collision.py --map <图>` | `collision_maps/<图>/` |
 | [07 武器脚本](07-weapon-scripts.md) | `tools/export_weapon_scripts.py` | `weapon_scripts/scripts/weapons/` |
+| [08 rsxlib.dll（进程内直接读 pak）](08-rsxlib.md) | `bin\Release_Lib\rsxlib.dll` + `src/rsxlib/rsxlib.h` | 不落盘；`rsx_map_dump` 可写出 06 的同样目录 |
 
 辅助脚本：`tools/bvh_decode.py`（按引擎解碰撞 BVH：packed 顶点、凸包、地形 heightfield，`crop_map_collision.py` / `place_prop_collision.py` 用它）、`tools/compare_weapon_scripts.py`（按值比较两次武器导出，区分格式变化和真实改动）、`tools/compare_exports.py`（按文件哈希比较两次导出）。
 
