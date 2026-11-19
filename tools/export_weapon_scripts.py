@@ -61,7 +61,8 @@ def main():
     cmd = [args.rsx, "-nogui", "-nocachedb", "--parsethreads", "8",
            "--loadwhitelist", "wepn,Ptch",
            "--list", list_csv, "--listformat", "csv",
-           "-export", "--exporttypes", "wepn", "--exportdir", work, pak]
+           # full path: rsx only applies the (NN) patches (patch_master.rpak) when the pak path has a directory part
+           "-export", "--exporttypes", "wepn", "--exportdir", work, pak_path]
     print(subprocess.list2cmdline(cmd))
     if args.dry_run:
         return
