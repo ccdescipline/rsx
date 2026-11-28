@@ -35,7 +35,8 @@ std::atomic<uint32_t> g_maxConcurrentThreadCount = 1u;
 CBufferManager g_BufferManager; // called constructor on init.
 
 // Handle CLI to only init certain asset types.
-static void RegisterAssetTypeBindings(const CCommandLine* const cli)
+// Not static: rsxlib (RSX_LIB builds) registers the asset types from rsx_init.
+void RegisterAssetTypeBindings(const CCommandLine* const cli)
 {
     UNUSED(cli);
 
@@ -188,6 +189,8 @@ static void RegisterAssetTypeBindings(const CCommandLine* const cli)
 #endif
 }
 
+// rsxlib.dll (RSX_LIB) has no process entry point: rsx_init in rsxlib/rsxlib.cpp does the setup below.
+#if !defined(RSX_LIB)
 #if defined(NDEBUG) && defined(_WIN32)
 // https://stackoverflow.com/a/57241985
 void CreateConsole()
@@ -389,5 +392,6 @@ int WINAPI WinMain(
 {
     return main(__argc, __argv);
 };
+#endif // !RSX_LIB
 
 #pragma warning(pop)

@@ -2,7 +2,18 @@
 #include <cstdarg>
 #include <stdio.h>
 
-#if defined(_DEBUG) || defined(BUILD_NOGUI)
+#if defined(RSX_LIB)
+// rsxlib.dll: log lines go to the callback passed to rsx_init (rsxlib/rsxlib.cpp), not to stdout.
+void RsxLib_LogV(const char* fmt, va_list args);
+
+inline void Log(const char* fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	RsxLib_LogV(fmt, args);
+	va_end(args);
+}
+#elif defined(_DEBUG) || defined(BUILD_NOGUI)
 inline void Log(const char* fmt, ...)
 {
 	va_list args;

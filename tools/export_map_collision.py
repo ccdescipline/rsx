@@ -1,5 +1,5 @@
-"""Export one map's collision data for navdemo: world BVH lumps, server_temp (.ent / .nm),
-static prop collision meshes (two detail levels) and the prop instance table.
+"""Export one map's collision data for navdemo: world BVH lumps and the map's .ent files (client paks),
+server_temp (.ent / .nm), static prop collision meshes (two detail levels) and the prop instance table.
 
   python -I tools\\export_map_collision.py --map mp_rr_canyonlands_staging_mu1
   python -I tools\\export_map_collision.py --map mp_rr_olympus_mu3 --dry-run
@@ -10,6 +10,7 @@ client paks live under a variant name export with --map <variant> --server-pak <
 
 Layout (see docs/06-map-collision-export.md):
   <out>/client/wrap/maps/<bsp>.bsp.<LLLL>.client.bsp_lump
+  <out>/client/wrap/maps/<map>_{script,spawn,snd,fx,env}.ent   from <map>_client_temp (same files as server_temp's)
   <out>/server_temp/wrap/maps/...            .ent, navmesh/<map>/*.nm, graphs, scripts (if there is a _server_temp pak)
   <out>/overview/wrap/resource/overviews/<map>.txt   minimap overview (pos_x / pos_y / scale), if the map has one
   <out>/props/mdl/.../<name>.stl, <name>_d1.stl
@@ -37,14 +38,30 @@ COLLISION_LUMPS = (0x03, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16)
 
 
 def find_pak(paks, stem):
-    """<stem>.rpak or None. rsx applies <stem>(NN).rpak patches itself via patch_master.rpak; a (NN) pak
-    without its base only holds the changed assets (mp_rr_olympus_mu2_client_*(01) export no lumps)."""
-    return stem + ".rpak" if os.path.exists(os.path.join(paks, stem + ".rpak")) else None
+    """<paks>\\<stem>.rpak or None. rsx applies <stem>(NN).rpak patches itself via patch_master.rpak; a (NN) pak
+    without its base only holds the changed assets (mp_rr_olympus_mu2_client_*(01) export no lumps).
+    The path must have a directory part: rsx only loads patch_master.rpak (and so the patches) when the pak path
+    has a parent directory, a bare "foo.rpak" is loaded unpatched."""
+    p = os.path.join(paks, stem + ".rpak")
+    return p if os.path.exists(p) else None
 
 
 def patch_only(paks, stem):
     pat = re.compile(re.escape(stem) + r"\(\d+\)\.rpak$", re.I)
     return [f for f in os.listdir(paks) if pat.match(f)]
+
+
+def strip_ent_nuls(ent_dir):
+    """this rsx keeps the string terminator of some .ent assets (<map>_env.ent ends in "}\\n\\0");
+    the older rsx_nogui.exe output that navdemo was written against does not have it"""
+    for fn in os.listdir(ent_dir) if os.path.isdir(ent_dir) else []:
+        if fn.endswith(".ent"):
+            p = os.path.join(ent_dir, fn)
+            with open(p, "rb") as f:
+                b = f.read()
+            if b.endswith(b"\0"):
+                with open(p, "wb") as f:
+                    f.write(b.rstrip(b"\0"))
 
 
 def check_lumps(lumps, bsp):
@@ -119,14 +136,17 @@ def main():
         server, _ = resolve([args.server_pak or f"{m}_server_temp"])
         server = server[0] if server else None
 
-    # 1. world collision lumps. All client paks in one call: the bsp loader looks lumps up across them.
-    #    Filter on bsp_lump: exporting the .bsp asset itself (render-vertex OBJ, not collision) can crash rsx.
+    # 1. world collision lumps and the .ent files. All client paks in one call: the bsp loader looks lumps up
+    #    across them. Filter on bsp_lump / .ent: exporting the .bsp asset itself (render-vertex OBJ, not collision)
+    #    can crash rsx. <map>_client_temp carries the same five .ent files as <map>_server_temp, which current
+    #    builds no longer ship.
     client_dir = os.path.join(out, "client")
-    rsx("client", ["--loadwhitelist", "wrap,Ptch", "-export", "--exporttypes", "wrap", "--exportfilter", "bsp_lump",
+    rsx("client", ["--loadwhitelist", "wrap,Ptch", "-export", "--exporttypes", "wrap", "--exportfilter", "bsp_lump,.ent",
                    "--exportdir", client_dir] + client)
     lumps = os.path.join(client_dir, "wrap", "maps")
     bsp = args.bsp
     if not args.dry_run:
+        strip_ent_nuls(lumps)
         if not bsp:
             stems = sorted({f.split(".bsp.")[0] for f in (os.listdir(lumps) if os.path.isdir(lumps) else [])
                             if f.endswith(".bsp.0012.client.bsp_lump")})
@@ -146,19 +166,10 @@ def main():
     if server:
         rsx("server_temp", ["--loadwhitelist", "wrap,Ptch", "-export", "--exporttypes", "wrap",
                             "--exportdir", os.path.join(out, "server_temp"), server])
-        # this rsx keeps the string terminator of some .ent assets (<map>_env.ent ends in "}\n\0");
-        # the older rsx_nogui.exe output that navdemo was written against does not have it
-        ent_dir = os.path.join(out, "server_temp", "wrap", "maps")
-        for fn in os.listdir(ent_dir) if os.path.isdir(ent_dir) and not args.dry_run else []:
-            if fn.endswith(".ent"):
-                p = os.path.join(ent_dir, fn)
-                with open(p, "rb") as f:
-                    b = f.read()
-                if b.endswith(b"\0"):
-                    with open(p, "wb") as f:
-                        f.write(b.rstrip(b"\0"))
+        if not args.dry_run:
+            strip_ent_nuls(os.path.join(out, "server_temp", "wrap", "maps"))
     else:
-        print(f"[server_temp] no server_temp pak for {m}: no .nm / .ent")
+        print(f"[server_temp] no server_temp pak for {m}: no .nm (the .ent files come from the client paks)")
 
     # 3. minimap overview: resource/overviews/<map>.txt in the map pak holds pos_x / pos_y / scale,
     #    the transform between the minimap image and world coordinates. Not every map has one

@@ -420,7 +420,8 @@ void SettingsAsset::R_WriteModValues(std::string& out, const SettingsLayoutAsset
 	out += "\t]";
 }
 
-static bool RenderSettingsAsset(CPakAsset* const asset, std::string& stringStream)
+// not static: rsxlib renders settings assets to memory with it
+bool RenderSettingsAsset(CPakAsset* const asset, std::string& stringStream)
 {
 	SettingsAsset* settingsAsset = asset->extraData<SettingsAsset*>();
 	if (!settingsAsset->layoutAsset)

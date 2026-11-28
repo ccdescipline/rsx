@@ -17,7 +17,8 @@
 
 4. **新图的目录**：`collision_maps\<图>\`，内部布局和 `collision_example\` 相同。训练场仍在 `collision_example\`。
 5. **文件名按 BSP 名，不按图名**：lump 是 `<bsp>.bsp.<LLLL>.client.bsp_lump`，实例表是 `<bsp>_props_instances.csv`。BSP 名可能和 pak 名、导航网格目录名不同：`mp_rr_canyonlands_hu` 的 BSP 是 `mp_rr_canyonlands_hu_avt`，`.nm` 在 `navmesh/mp_rr_canyonlands_hu/`。
-6. **有的图没有 `.nm` / `.ent`**：没有 `_server_temp` 包的图（`mp_rr_olympus_mu3`、`mp_rr_desertlands_mu5`）不会有 `server_temp/` 目录。
+6. **有的图没有 `.nm`**：没有 `_server_temp` 包的图（`mp_rr_olympus_mu3`、`mp_rr_desertlands_mu5`）不会有 `server_temp/` 目录。2026-11-19 起 `Z:\Apex\paks\Win64` 那份 pak 里一个 `_server_temp` 都没有，以后也不会再有，导航网格要 navdemo 自己烘焙。
+6b. **`.ent` 改从客户端包取**（2026-11-19）：`<map>_client_temp` 里有和 `server_temp` 同样的 5 个 `.ent`（script / spawn / snd / fx / env），类别和结构相同，数量差异来自游戏版本。脚本现在同时导出它们，放在 `client/wrap/maps/<map>_*.ent`，同样去掉末尾的 `\0`。navdemo 先找 `server_temp/`，再找 `client/`。
 7. **`props/` 下的大小写跟 rsx 导出的实际文件名走**，不跟 `sprp` 里的写法：例如目录是 `mdl/imc_base/`，`sprp` 写的是 `mdl/IMC_base/...`。按模型名找文件要忽略大小写。训练场的 `collision_example\props` 已经按这个规则重新生成，内容没变，只有大小写变了。
 8. **`bounds_err` 的含义改了**（列不变）：第 31 位的实例拿 detail 1 比，其余实例拿 d0∪d1 比，就是之前建议的验收方法。`has_stl`、`tris` 仍按移动规则算。
 9. **`client/` 里 lump 更多**：新 rsx 训练场写 64 个，旧版是 29 个，多出来的都是非碰撞 lump。`<bsp>.bsp` 本体（渲染顶点 OBJ）和以前一样不导。碰撞用的 `000E/0010/0012/0013/0023` 和旧版逐字节相同。
@@ -39,7 +40,7 @@ python -I tools\export_map_collision.py --map mp_rr_thunderdome
 
 脚本按顺序做六件事：
 
-1. 用 `<map>_client_perm` + `<map>_client_temp` 导客户端 lump（过滤 `bsp_lump`），然后检查 `000E` 的 worldspawn 是否正常、`0023` 里有没有 `sprp`。不正常就停下。
+1. 用 `<map>_client_perm` + `<map>_client_temp` 导客户端 lump 和 `.ent`（过滤 `bsp_lump,.ent`，`.ent` 去掉末尾 `\0`），然后检查 `000E` 的 worldspawn 是否正常、`0023` 里有没有 `sprp`。不正常就停下。
 2. 导 `<map>_server_temp`（不加过滤：`.ent`、`navmesh/*.nm`、AI 图、脚本）。去掉 `.ent` 末尾的 `\0`。没有这个包就跳过。
 3. 从 `<map>.rpak` 导出 `resource/overviews/<map>.txt`（小地图 overview）。没有这个文件的图跳过。
 4. 从 `<map>.rpak` 导所有模型的碰撞网格（`stl_respawn_physics`，按两档分文件）。
@@ -51,7 +52,8 @@ python -I tools\export_map_collision.py --map mp_rr_thunderdome
 ```
 collision_maps/<map>/
   client/wrap/maps/<bsp>.bsp.<LLLL>.client.bsp_lump
-  server_temp/wrap/maps/*.ent, navmesh/<map>/*.nm, ...
+  client/wrap/maps/<map>_{script,spawn,snd,fx,env}.ent   来自 <map>_client_temp
+  server_temp/wrap/maps/*.ent, navmesh/<map>/*.nm, ...    有 _server_temp 包时
   overview/wrap/resource/overviews/<map>.txt   小地图 overview（pos_x / pos_y / scale）
   map_info.txt                                  worldspawn 原点 / decodeScale / 步长 / overview 值
   props/mdl/.../<模型>.stl       detail 0
@@ -116,7 +118,9 @@ navdemo 那边对训练场的核对结果：旧的合并 STL 三角数等于两�
 
 `resource/overviews/<map>.txt` 大多数图都有，会导出到 `overview/`；训练场没有（地图包里没有这个文件）。
 
-`(NN)` 补丁不用自己指定，rsx 通过 `patch_master.rpak` 自动套到基础包上。
+`(NN)` 补丁不用自己指定，rsx 通过 `patch_master.rpak` 自动套到基础包上。前提是传给 rsx 的 pak 路径带目录：2026-11-19 之前脚本在 paks 目录下只传 `foo.rpak`，rsx 因此没加载 `patch_master.rpak`，导出的是没打补丁的基础包（见 [08](08-rsxlib.md)「补丁」）。现在脚本传完整路径。
+
+不想落盘的话，navdemo 可以直接链接 `rsxlib.dll`，`rsx_map_open` 在内存里给出这里的全部内容，见 [08](08-rsxlib.md)。
 
 ## 踩过的坑
 
