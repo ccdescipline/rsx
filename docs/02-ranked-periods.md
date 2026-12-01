@@ -44,8 +44,11 @@ python tools/export_ranked_periods.py --from-existing
 | `exported_seasons/settings/itemflav/calevent/rankedseason*.json` 等 | 老周期 |
 | `exported_seasons/ranked_period_saids.csv` | 排位三张表 |
 | `exported_seasons/ranked_and_calevents_full.csv` | 两个数组全量（含杯赛、里程碑） |
+| `exported_seasons/ranked_and_calevents_full.json` | 同上，**ApexHeadless 读这一份**（`net/PdataStats.cpp`）：缺字段是 `null`，时间是 unix 秒或原始字符串，`rankv2split` 是整数 |
 
-当前：Ranked 2.0 **25** 条，老 BR **15** 条（rankedseason02–16，没有 S1），竞技场 **6** 条（s10–s15）。
+当前（2026-12-01，season31 已在包里）：赛季 **31** 条（season01–31），Ranked 2.0 **27** 条（S17–19 每季 1 条，S20–31 每季 2 个 split），老 BR **15** 条（rankedseason02–16，没有 S1），竞技场 **6** 条（s10–s15）；排位块合计 **42**，和 `pdata_schema.json` 的 `games_completed` 块数一致。
+
+写 JSON 的那一步也在 `tools/export_ranked_periods.py` 里，`--from-existing` 可只重建 CSV/JSON。
 
 ### Ranked 2.0
 
@@ -76,6 +79,8 @@ python tools/export_ranked_periods.py --from-existing
 | rankedperiod29_split2 | SAID01863850050 | 2 | season29 | 2026-06-23 |
 | rankedperiod30_split1 | SAID02098434896 | 1 | season30 | |
 | rankedperiod30_split2 | SAID00056765722 | 2 | season30 | 2026-09-15 |
+| rankedperiod31_split1 | SAID00008909091 | 1 | season31 | |
+| rankedperiod31_split2 | SAID00387088683 | 2 | season31 | 2026-12-15 |
 
 ### 老 BR（`calevent_rankedperiod`）
 

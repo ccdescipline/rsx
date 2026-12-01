@@ -17,6 +17,8 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -62,6 +64,34 @@ def as_date(v) -> str:
         return str(v)
 
 
+TIME_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) ([+-]\d{2}):(\d{2})$")
+
+
+def as_unix(v):
+    """stgs time -> unix seconds. Accepts the export's 'YYYY-MM-DD HH:MM:SS -08:00' text."""
+    if v in (None, "", 0, "0"):
+        return None
+    if isinstance(v, int):
+        return v
+    s = str(v).strip()
+    m = TIME_RE.match(s)
+    if m:
+        y, mo, d, h, mi, se, oh, om = map(int, m.groups())
+        tz = dt.timezone(dt.timedelta(hours=oh, minutes=om if oh >= 0 else -om))
+        return int(dt.datetime(y, mo, d, h, mi, se, tzinfo=tz).timestamp())
+    try:
+        return int(s)
+    except ValueError:
+        return s
+
+
+def as_int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def build(out_dir: Path) -> tuple[list[dict], list[dict]]:
     guids = load_guid_map(out_dir / "ranked_stgs.csv")
     root_json = flavor_to_json(out_dir, ROOT_ASSET)
@@ -77,9 +107,13 @@ def build(out_dir: Path) -> tuple[list[dict], list[dict]]:
             continue
         for i, entry in enumerate(entries):
             asset = flavor_of(entry).replace("\\", "/")
+            flag = entry.get("featureFlag", "") if isinstance(entry, dict) else ""
             row = {"array": array, "index": i, "asset": stem(asset), "itemType": "", "uniqueId": "",
                    "SAID": "", "guid64": pad_guid64(guids.get(asset.lower(), "")), "parent": "",
-                   "rankv2split": "", "split2StartTime": "", "flavor": asset}
+                   "rankv2split": "", "split2StartTime": "", "split2StartTimeRaw": "", "flavor": asset,
+                   "assetName": asset, "parentItemFlavor": "", "defaultStartTime": "",
+                   "defaultFinishTime": "", "firstSplitFinishTime": "", "localizationKey_NAME": "",
+                   "localizationKey_NAME_SHORT": "", "featureFlag": flag}
             p = flavor_to_json(out_dir, asset) if asset else None
             if p is not None and p.exists():
                 data = load_rsx_json(p)
@@ -92,6 +126,16 @@ def build(out_dir: Path) -> tuple[list[dict], list[dict]]:
                     "parent": stem(s.get("parentItemFlavor", "")),
                     "rankv2split": s.get("rankv2split", ""),
                     "split2StartTime": as_date(s.get("split2StartTime")),
+                    "split2StartTimeRaw": s.get("split2StartTime", ""),
+                    # raw stgs, kept for ranked_and_calevents_full.json (ApexHeadless stats)
+                    "assetName": s.get("assetName", asset),
+                    "parentItemFlavor": s.get("parentItemFlavor", ""),
+                    "defaultStartTime": s.get("defaultStartTime", ""),
+                    "defaultFinishTime": s.get("defaultFinishTime", ""),
+                    "firstSplitFinishTime": s.get("firstSplitFinishTime", ""),
+                    "localizationKey_NAME": s.get("localizationKey_NAME", ""),
+                    "localizationKey_NAME_SHORT": s.get("localizationKey_NAME_SHORT", ""),
+                    "featureFlag": flag or s.get("__featureFlag", ""),
                 })
             elif asset:
                 print(f"  no exported json for {asset}")
@@ -115,6 +159,38 @@ def write_csv(path: Path, rows: list[dict]) -> None:
         w.writeheader()
         w.writerows(rows)
     print(f"wrote {path} ({len(rows)} rows)")
+
+
+def write_json(path: Path, rows: list[dict]) -> None:
+    """ApexHeadless ranked_and_calevents_full.json: the calevents + ranked2Pt0Periods tables.
+
+    ApexHeadless reads `itemType`, `assetName`, `SAID`, `defaultStartTime`/`defaultFinishTime`,
+    `parentItemFlavor` and `rankv2split` from it (net/PdataStats.cpp). Times are unix seconds when
+    the stgs carries a timestamp, otherwise the raw string; missing fields are null.
+    """
+    out = []
+    for r in rows:
+        out.append({
+            "source_array": r["array"],
+            "itemType": r["itemType"],
+            "assetName": r["assetName"],
+            "guid64": r["guid64"] or None,
+            "uniqueId": r["uniqueId"] if r["uniqueId"] != "" else None,
+            "SAID": r["SAID"],
+            "parentItemFlavor": r["parentItemFlavor"] or None,
+            "rankv2split": as_int(r["rankv2split"]),
+            "split2StartTime": as_unix(r["split2StartTimeRaw"]),
+            "defaultStartTime": as_unix(r["defaultStartTime"]),
+            "defaultFinishTime": as_unix(r["defaultFinishTime"]),
+            "firstSplitFinishTime": as_unix(r["firstSplitFinishTime"]),
+            "localizationKey_NAME": r["localizationKey_NAME"] or None,
+            "localizationKey_NAME_SHORT": r["localizationKey_NAME_SHORT"] or None,
+            "featureFlag": r["featureFlag"] or None,
+        })
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    seasons = sum(1 for r in out if r["itemType"] == "calevent_season")
+    ranked = sum(1 for r in out if r["itemType"] in ("calevent_rankedperiod", "ranked_2pt0_period"))
+    print(f"wrote {path} ({len(out)} rows, {seasons} seasons, {ranked} ranked periods)")
 
 
 def main() -> int:
@@ -146,6 +222,7 @@ def main() -> int:
         print(f"  {table}: {sum(1 for r in ranked if r['table'] == table)}")
     write_csv(out_dir / "ranked_period_saids.csv", ranked)
     write_csv(out_dir / "ranked_and_calevents_full.csv", full)
+    write_json(out_dir / "ranked_and_calevents_full.json", full)
     return 0
 
 
